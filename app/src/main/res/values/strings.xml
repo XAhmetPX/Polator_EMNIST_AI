@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Polator EMNIST AI</string>
+
+    <string name="matrix_description">Draw the symbol here where the AI will be sent.</string>
+
+    <string name="clear">Clear</string>
 </resources>

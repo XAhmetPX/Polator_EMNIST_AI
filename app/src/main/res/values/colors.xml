@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="white">#FFFFFFFF</color>
+    <color name="background">#FFFFFFFF</color>
+
+    <color name="matrix_frame">#FF000000</color>
+
+    <color name="btn_background">#FFECECEC</color>
+    <color name="btn_ripple">#FFB3B3B3</color>
+    <color name="btn_text">#FF101010</color>
 </resources>

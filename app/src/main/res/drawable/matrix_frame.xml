@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+
+    <!-- Çerçevenin iç dolgu rengi (boş pikseller zaten siyahsa şeffaf veya siyah olabilir) -->
+    <solid android:color="@android:color/transparent" />
+
+    <!-- İnce ve istediğiniz renkte çerçeve -->
+    <stroke android:width="2dp" android:color="@color/matrix_frame" />
+
+</shape>

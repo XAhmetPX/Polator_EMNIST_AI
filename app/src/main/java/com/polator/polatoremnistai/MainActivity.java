@@ -14,12 +14,14 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.polator.polatoremnistai.PolatorAI.PolatorMLP;
+
 public class MainActivity extends AppCompatActivity{
 
     /** Matrix'in kenar uzunluğu */
-    public static final int GRID_SIZE = 28;
+    public static final int GRID_SIZE = PolatorMLP.INPUT_IMAGE_SIZE;
     /** Çizilen pixellerin parlaklık değerlerini tutan matrix */
-    private final double[] matrix = new double[GRID_SIZE * GRID_SIZE];
+    private final double[] matrix = new double[PolatorMLP.INPUT_SIZE];
 
     /** Çizim için fırça yarıçapı (pixel cinsinden) */
     private final double BRUSH_RADIUS = 2.0;
@@ -28,6 +30,7 @@ public class MainActivity extends AppCompatActivity{
     /** Ekrana çizilecek olan resim */
     private final Bitmap matrixBitmap = Bitmap.createBitmap(GRID_SIZE, GRID_SIZE, Bitmap.Config.ARGB_8888);
 
+    private PolatorMLP AI;
 
     /** Yapay zekanın tahmin ettiği sembol */
     private char aiGuess = ' ';
@@ -36,7 +39,7 @@ public class MainActivity extends AppCompatActivity{
     protected void onCreate(Bundle savedInstanceState){
         super.onCreate(savedInstanceState);
 
-        /*çökme yaşandığında sebebi kaydet. */
+        /* Çökme yaşandığında sebebi kaydet. */
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             saveCrashLog(throwable);
             android.os.Process.killProcess(android.os.Process.myPid());
@@ -50,6 +53,10 @@ public class MainActivity extends AppCompatActivity{
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return insets;
         });
+
+        //yapay zekayı yükle
+        AI = new PolatorMLP();
+        AI.load(getResources().openRawResource(R.raw.polator_brain));
 
         setViews();
 
@@ -84,19 +91,35 @@ public class MainActivity extends AppCompatActivity{
             return true;
         });
 
+        android.widget.TextView tvAIGuess = findViewById(R.id.ai_guess);
+
+        com.google.android.material.button.MaterialButton btnSubmit = findViewById(R.id.btn_submit);
+        btnSubmit.setOnClickListener(v -> {
+            //tahmini al
+            int guess = AI.guess(getMatrix());
+            if(guess == -1) return;
+
+            aiGuess = getCharValue(guess);
+            String newText = getString(R.string.ai_guess) + " " + aiGuess;
+            tvAIGuess.setText(newText);
+        });
+
         com.google.android.material.button.MaterialButton btnClear = findViewById(R.id.btn_clear);
         btnClear.setOnClickListener(v -> {
             java.util.Arrays.fill(matrix, 0.0);
+            tvAIGuess.setText(getString(R.string.ai_guess));
             updateBitmap();
             drawMatrixToImageView(matrixView);
         });
     }
 
+    /** Cihaz karanlık modda mı? */
     public boolean isDarkMode(){
         int nightModeFlags = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return nightModeFlags == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /** Bitmap'i verilen imgView'i basar. */
     private void drawMatrixToImageView(ImageView imgView){
         if(imgView.getDrawable() == null){
             android.graphics.drawable.BitmapDrawable drawable =
@@ -110,6 +133,7 @@ public class MainActivity extends AppCompatActivity{
         }
     }
 
+    /** 0 - GRID_SIZE aralığındaki dokunma konumuna göre matrix'i boyar. */
     private void updateTouch(float pxX, float pxY){
         for(int y = (int)(pxY - BRUSH_RADIUS); y <= (int)(pxY + BRUSH_RADIUS); y++){
             for(int x = (int)(pxX - BRUSH_RADIUS); x <= (int)(pxX + BRUSH_RADIUS); x++){
@@ -129,6 +153,7 @@ public class MainActivity extends AppCompatActivity{
         }
     }
 
+    /** Bitmap'in pixellerinin günceller. */
     private void updateBitmap(){
         for(int i = 0; i < matrix.length; i++){
             int x = i % GRID_SIZE;
@@ -141,6 +166,137 @@ public class MainActivity extends AppCompatActivity{
         }
     }
 
+    /** Matrix'i çizim ağırlığına göre çizimi ortalayarak döndürür */
+    public double[] getMatrix(){
+        int minX = GRID_SIZE, maxX = -1, minY = GRID_SIZE, maxY = -1;
+
+        //Sınır kutusu koordinatlarını bul
+        for(int y = 0; y < GRID_SIZE; y++){
+            for(int x = 0; x < GRID_SIZE; x++){
+                //aşırı hafif renkleri dahil etme
+                if(matrix[y * GRID_SIZE + x] < 0.05) continue;
+
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y);
+                maxY = Math.max(maxY, y);
+            }
+        }
+
+        //eğer ekranda hiçbir şey çizili değil ise boş matrix döndür
+        if(maxX == -1) return new double[PolatorMLP.INPUT_SIZE];
+
+        int boxW = maxX - minX + 1;
+        int boxH = maxY - minY + 1;
+
+        //en-boy oranını koruyarak 20x20 kutusuna sığacak hedef boyutları hesapla
+        int targetW, targetH;
+        if(boxW > boxH){
+            targetW = 20;
+            targetH = (int)Math.round(boxH * 1.0 / boxW * 20);
+            if(targetH < 1) targetH = 1;
+        }
+        else{
+            targetH = 20;
+            targetW = (int)Math.round(boxW * 1.0 / boxH * 20);
+            if(targetW < 1) targetW = 1;
+        }
+
+        //Bilinear İnterpolasyon ile harfi yumuşatarak yeniden ölçeklendir (EMNIST böyle yapıyormuş)
+        double[] resizedBox = new double[targetH * targetW];
+        for(int y = 0; y < targetH; y++){
+            for(int x = 0; x < targetW; x++){
+                double srcX = minX + (x * 1.0 / targetW) * boxW;
+                double srcY = minY + (y * 1.0 / targetH) * boxH;
+
+                int x0 = (int)Math.floor(srcX);
+                int x1 = Math.min(x0 + 1, maxX);
+                int y0 = (int)Math.floor(srcY);
+                int y1 = Math.min(y0 + 1, maxY);
+
+                double dx = srcX - x0;
+                double dy = srcY - y0;
+
+                //4 piksel komşuluğundan pürüzsüz gri ton geçişi hesaplama
+                resizedBox[y * targetW + x] =
+                        (1 - dx) * (1 - dy) * matrix[y0 * GRID_SIZE + x0]
+                        + dx * (1 - dy) * matrix[y0 * GRID_SIZE + x1]
+                        + (1 - dx) * dy * matrix[y1 * GRID_SIZE + x0]
+                        + dx * dy * matrix[y1 * GRID_SIZE + x1];
+            }
+        }
+
+        //28x28'lik boş bir matrisin tam ortasına bu 20x20'lik resmi yerleştir
+        double[] centeredMatrix = new double[PolatorMLP.INPUT_SIZE];
+        int startX = (GRID_SIZE - targetW) / 2;
+        int startY = (GRID_SIZE - targetH) / 2;
+
+        for(int y = 0; y < targetH; y++)
+            for(int x = 0; x < targetW; x++)
+                centeredMatrix[(startY + y) * GRID_SIZE + (startX + x)] = resizedBox[y * targetW + x];
+
+        //kütle merkezi ile hassas kaydırma yap
+        double sumX = 0, sumY = 0, totalMass = 0;
+        for(int y = 0; y < GRID_SIZE; y++){
+            for(int x = 0; x < GRID_SIZE; x++){
+                double val = centeredMatrix[y * GRID_SIZE + x];
+                totalMass += val;
+                sumX += x * val;
+                sumY += y * val;
+            }
+        }
+
+        double[] finalMatrix = new double[PolatorMLP.INPUT_SIZE];
+        if(totalMass == 0) return finalMatrix;
+
+        int cx = (int) Math.round(sumX / totalMass);
+        int cy = (int) Math.round(sumY / totalMass);
+        int shiftX = (GRID_SIZE / 2) - cx;
+        int shiftY = (GRID_SIZE / 2) - cy;
+
+        for(int y = 0; y < GRID_SIZE; y++){
+            for(int x = 0; x < GRID_SIZE; x++){
+                int newY = y + shiftY;
+                int newX = x + shiftX;
+
+                if(newY >= 0 && newY < GRID_SIZE && newX >= 0 && newX < GRID_SIZE)
+                    finalMatrix[newY * GRID_SIZE + newX] = centeredMatrix[y * GRID_SIZE + x];
+            }
+        }
+
+        return finalMatrix;
+    }
+
+    /** Yapay zekanın tahmin ettiği numarayı karaktere dönüştürür */
+    public char getCharValue(int label){
+        switch(label){
+            case 0: return '0'; case 1: return '1'; case 2: return '2'; case 3: return '3'; case 4: return '4';
+            case 5: return '5'; case 6: return '6'; case 7: return '7'; case 8: return '8'; case 9: return '9';
+
+            case 10: return 'A'; case 11: return 'B'; case 12: return 'C'; case 13: return 'D'; case 14: return 'E';
+            case 15: return 'F'; case 16: return 'G'; case 17: return 'H'; case 18: return 'I'; case 19: return 'J';
+            case 20: return 'K'; case 21: return 'L'; case 22: return 'M'; case 23: return 'N'; case 24: return 'O';
+            case 25: return 'P'; case 26: return 'Q'; case 27: return 'R'; case 28: return 'S'; case 29: return 'T';
+            case 30: return 'U'; case 31: return 'V'; case 32: return 'W'; case 33: return 'X'; case 34: return 'Y';
+            case 35: return 'Z';
+
+            case 36: return 'a'; case 37: return 'b'; case 38: return 'd'; case 39: return 'e'; case 40: return 'f';
+            case 41: return 'g'; case 42: return 'h'; case 43: return 'n'; case 44: return 'q'; case 45: return 'r';
+            case 46: return 't';
+
+            case 47: return 'Ç'; //Ç ve ç tek nöron
+            case 48: return 'Ğ'; //Ğ
+            case 49: return 'Ö'; //Ö ve ö tek nöron
+            case 50: return 'Ş'; //Ş ve ş tek nöron
+            case 51: return 'Ü'; //Ü ve ü tek nöron
+            case 52: return 'İ'; //İ ve i tek nöron (Noktalı olan grup)
+            case 53: return 'ğ'; //ğ
+
+            default: return ' ';
+        }
+    }
+
+    /** Verilen hatayı "Game_Error" dosyasına kaydeder. */
     private void saveCrashLog(Throwable throwable){
         try{
             //Hata mesajını ve StackTrace'i (satır numaralarını) string'e çeviriyoruz
@@ -154,6 +310,7 @@ public class MainActivity extends AppCompatActivity{
         }catch(Exception ignored){}
     }
 
+    /** "Game_Error" dosyasını (varsa) kontrol eder, içindeki hatayı kullanıcıya gösterir. */
     private void checkCrashLog(){
         java.io.File errorFile = new java.io.File(getCacheDir(), "Game_Error");
 

@@ -23,10 +23,6 @@ public class MainActivity extends AppCompatActivity{
     /** Çizilen pixellerin parlaklık değerlerini tutan matrix */
     private final double[] matrix = new double[PolatorMLP.INPUT_SIZE];
 
-    /** Çizim için fırça yarıçapı (pixel cinsinden) */
-    private final double BRUSH_RADIUS = 2.0;
-    /** Izgara açık mı? */
-    private boolean gridOn = false;
     /** Ekrana çizilecek olan resim */
     private final Bitmap matrixBitmap = Bitmap.createBitmap(GRID_SIZE, GRID_SIZE, Bitmap.Config.ARGB_8888);
 
@@ -135,6 +131,9 @@ public class MainActivity extends AppCompatActivity{
 
     /** 0 - GRID_SIZE aralığındaki dokunma konumuna göre matrix'i boyar. */
     private void updateTouch(float pxX, float pxY){
+        /* Çizim için fırça yarıçapı (pixel cinsinden) */
+        double BRUSH_RADIUS = 2.0;
+
         for(int y = (int)(pxY - BRUSH_RADIUS); y <= (int)(pxY + BRUSH_RADIUS); y++){
             for(int x = (int)(pxX - BRUSH_RADIUS); x <= (int)(pxX + BRUSH_RADIUS); x++){
                 //konum sınırlar içinde değil ise geç

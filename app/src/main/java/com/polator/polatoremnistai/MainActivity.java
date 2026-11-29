@@ -18,13 +18,21 @@ import com.polator.polatoremnistai.PolatorAI.PolatorMLP;
 
 public class MainActivity extends AppCompatActivity{
 
+    /**kare resmin genişliği-yükseliği. */
+    public static final int INPUT_IMAGE_SIZE = 28;
+    public static final int INPUT_SIZE = INPUT_IMAGE_SIZE*INPUT_IMAGE_SIZE;
+    public static final int OUTPUT_SIZE = 54;
+
     /** Matrix'in kenar uzunluğu */
-    public static final int GRID_SIZE = PolatorMLP.INPUT_IMAGE_SIZE;
+    public static final int GRID_SIZE = INPUT_IMAGE_SIZE;
     /** Çizilen pixellerin parlaklık değerlerini tutan matrix */
-    private final double[] matrix = new double[PolatorMLP.INPUT_SIZE];
+    private final double[] matrix = new double[INPUT_SIZE];
 
     /** Ekrana çizilecek olan resim */
     private final Bitmap matrixBitmap = Bitmap.createBitmap(GRID_SIZE, GRID_SIZE, Bitmap.Config.ARGB_8888);
+
+    //CG'ı yormamak için
+    private final double[] centeredMatrix = new double[INPUT_SIZE];
 
     private PolatorMLP AI;
 
@@ -51,7 +59,7 @@ public class MainActivity extends AppCompatActivity{
         });
 
         //yapay zekayı yükle
-        AI = new PolatorMLP();
+        AI = new PolatorMLP(INPUT_SIZE, 512, 256, OUTPUT_SIZE);
         AI.load(getResources().openRawResource(R.raw.polator_brain));
 
         setViews();
@@ -183,7 +191,7 @@ public class MainActivity extends AppCompatActivity{
         }
 
         //eğer ekranda hiçbir şey çizili değil ise boş matrix döndür
-        if(maxX == -1) return new double[PolatorMLP.INPUT_SIZE];
+        if(maxX == -1) return new double[INPUT_SIZE];
 
         int boxW = maxX - minX + 1;
         int boxH = maxY - minY + 1;
@@ -226,7 +234,7 @@ public class MainActivity extends AppCompatActivity{
         }
 
         //28x28'lik boş bir matrisin tam ortasına bu 20x20'lik resmi yerleştir
-        double[] centeredMatrix = new double[PolatorMLP.INPUT_SIZE];
+        java.util.Arrays.fill(centeredMatrix, 0.0); //temizle
         int startX = (GRID_SIZE - targetW) / 2;
         int startY = (GRID_SIZE - targetH) / 2;
 
@@ -245,7 +253,7 @@ public class MainActivity extends AppCompatActivity{
             }
         }
 
-        double[] finalMatrix = new double[PolatorMLP.INPUT_SIZE];
+        double[] finalMatrix = new double[INPUT_SIZE];
         if(totalMass == 0) return finalMatrix;
 
         int cx = (int) Math.round(sumX / totalMass);

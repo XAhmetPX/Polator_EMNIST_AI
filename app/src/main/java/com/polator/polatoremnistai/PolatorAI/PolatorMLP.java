@@ -8,28 +8,54 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
+/**
+ * PolatorMLP bir MLP (Multi-Layer Perceptron / Çok Katmanlı Algılayıcı) modelidir<br><br>
+ *
+ * MLP nedir?<br>
+ * KNN'in aksine MLP gerçekten "öğrenir": veri setini hafızasında tutup
+ * girdiyle tek tek karşılaştırmaz, bunun yerine {@link #layers} içindeki ağırlıkları
+ * ({@link Layer#weights}) ve sapma değerlerini ({@link Layer#bias}) eğitim sırasında yavaş yavaş
+ * değiştirerek girdi ile doğru çıktı arasındaki ilişkiyi bu ağırlıkların içine sıkıştırır. Eğitim
+ * bittiğinde artık veri setine ihtiyaç duymadan, sadece bu ağırlıklarla tahmin yapabilir (bu yüzden
+ * {@link #save}/{@link #load} sadece ağırlıkları kaydedip yükler, veri setini değil).
+ * <br><br>
+ * Çalışma mantığı adım adım:<br><br>
+ * 1: Model, aralarında {@link Layer#useRelu ReLU} aktivasyonu olan, birbirine bağlı
+ * {@link #layers katmanlardan} oluşur (784 girdi &rarr; 512 &rarr; 256 &rarr; 54 çıktı). Her
+ * katmandaki her nöron, bir önceki katmandaki tüm nöronlara bir {@link Layer#weights ağırlık} ile bağlıdır.
+ * <br><br>
+ * 2: {@link #feedForward} ile girdi (çizilen 28x28'lik düzleştirilmiş matrix) katman katman ileri
+ * beslenir ({@link Layer#forwardPropagation}), en sonda {@link #softmax} ile ham skorlar (logit)
+ * toplamı 1 olan bir olasılık dağılımına çevrilir. {@link #guess} bu dağılımdaki en yüksek
+ * olasılığa sahip sınıfı döndürür.
+ * <br><br>
+ * 3: Eğitim sırasında ({@link #learn}) modelin tahmini ile olması gereken cevap (hedef/target)
+ * karşılaştırılır, aradaki hata çıktı katmanından girdi katmanına doğru geriye yayılır
+ * (backpropagation) ve her ağırlık/sapma bu hatayı azaltacak yönde ufak ufak güncellenir
+ * (gradient descent). Bu işlem binlerce/milyonlarca örnek için tekrar edilince model zamanla
+ * doğru cevaba yaklaşmayı öğrenir.
+ * <br><br>
+ * KNN ile kıyaslandığında MLP'nin tahmin anı çok daha hızlıdır (veri setiyle tek tek karşılaştırma
+ * yapmaz, sadece birkaç matris çarpımı yapar) ama eğitilmesi zaman alır ve eğitim mantığının
+ * (backpropagation'ın) doğru kurulması gerekir; yanlış kurulursa model hiçbir zaman öğrenmez.
+ */
 public class PolatorMLP{
 
-    /**kare resmin genişliği-yükseliği. */
-    public static final int INPUT_IMAGE_SIZE = 28;
-    /**kare resmin düzleştirilmiş, 1D dizeyi indirilmiş uzunluğu. */
-    public static final int INPUT_SIZE = INPUT_IMAGE_SIZE*INPUT_IMAGE_SIZE;
     /**modelin çıktı sayısı, yani model çıktı olarak sadece {@code a}, {@code b} ve {@code c} harfini döndürebiliyorsa {@code OUTPUT_SIZE} = 3 olur.*/
-    public static final int OUTPUT_SIZE = 54;
+    public final int OUTPUT_SIZE;
+    /**Girdi uzunluğu */
+    public final int INPUT_SIZE;
     /**modelin versiyon numarası, sinir ağı katmanları değiştiğinde sıkıntı çıkmaması için.*/
     private static final int VERSION = 6;
     /**modelin sinir ağı katmanlarının tutulduğu dize. */
     private final Layer[] layers;
 
-    public PolatorMLP(){
-        //784 gidi, 512'lik ve 256'lık iki ara katman, 54 çıktı
-        this(INPUT_SIZE, 512, 256, OUTPUT_SIZE);
-    }
-
-    /**
-     * @param layerSizes MLP'in katmanları. {@code INPUT LAYER, INTERMEDATE LAYER, INTERMEDATE LAYER, ... , OUTPUT LAYER} şekllinde
+    /** @param layerSizes MLP'in katmanları.
+     * {@code INPUT LAYER, INTERMEDATE LAYER, INTERMEDATE LAYER, ... , OUTPUT LAYER} şekllinde
      */
     public PolatorMLP(int... layerSizes){
+        INPUT_SIZE = layerSizes[0];
+        OUTPUT_SIZE = layerSizes[layerSizes.length-1];
         //length-1'in sebebi input size diye bir katman olmayacak, o "katman" değerlerini kullanıcı double[] input ile girecek
         layers = new Layer[layerSizes.length-1];
 
